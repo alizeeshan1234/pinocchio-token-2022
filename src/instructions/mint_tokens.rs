@@ -1,19 +1,25 @@
 use pinocchio::{account_info::AccountInfo, instruction::Signer, program_error::ProgramError, *};
-use pinocchio_token::state::Mint;
-use pinocchio_token_2022::instructions::MintToChecked;
+use pinocchio_token_2022::instructions::MintTo;
 
 pub fn process_mint_tokens(accounts: &[AccountInfo], instruction_data: &[u8]) -> ProgramResult {
-
-    if accounts.len() < 5 {
+    if accounts.len() < 6 {
         return Err(ProgramError::InvalidAccountData);
     };
 
-    let [signer, mint, mint_authority,token_account, _system_program, token_program] = accounts else {
+    let [signer, mint, mint_authority, token_account, _system_program, token_program] = accounts else {
         return Err(ProgramError::InvalidAccountData);
     };
 
     if instruction_data.len() < 8 {
         return Err(ProgramError::InvalidInstructionData);
+    };
+
+    if !signer.is_signer() {
+        return Err(ProgramError::MissingRequiredSignature);
+    };
+
+    if *token_program.key() != pinocchio_token_2022::ID {
+        return Err(ProgramError::IncorrectProgramId);
     };
 
     if token_account.data_is_empty() || *token_account.owner() != pinocchio_token_2022::ID {
@@ -46,8 +52,6 @@ pub fn process_mint_tokens(accounts: &[AccountInfo], instruction_data: &[u8]) ->
         instruction_data[0..8].try_into().map_err(|_| ProgramError::InvalidInstructionData)?
     );
 
-    let mint_account = Mint::from_account_info(mint)?;
-
     let bump_ref = &[mint_authority_bump];
     let seeds = seeds!(
         b"mint_authority", 
@@ -56,12 +60,11 @@ pub fn process_mint_tokens(accounts: &[AccountInfo], instruction_data: &[u8]) ->
     );
     let signer_seeds = Signer::from(&seeds);
 
-    MintToChecked {
+    MintTo {
         mint,
         account: token_account,
-        mint_authority: mint_authority,
+        mint_authority,
         amount: tokens_to_mint,
-        decimals: mint_account.decimals(),
         token_program: token_program.key(),
     }.invoke_signed(&[signer_seeds])?;
 
